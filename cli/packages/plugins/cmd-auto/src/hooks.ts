@@ -172,7 +172,7 @@ export interface HookState {
 }
 
 export type Decision =
-  | { action: "start"; prompt: string; runKey: string; delivery: Delivery }
+  | { action: "start"; prompt: string; runKey: string; /** seen-map key, so a failed start can forget it */ dedupe?: string; delivery: Delivery }
   | { action: "hold"; delivery: Delivery }
   | { action: "drop"; status: number; delivery: Delivery };
 
@@ -220,19 +220,22 @@ export function decide(hook: Hook, req: HookRequest, state: HookState, now: numb
   }
   const runKey = `hook:${hook.id}:${dedupe ? crypto.createHash("sha256").update(dedupe).digest("hex").slice(0, 12) : now.toString(36)}`;
   const prompt = render(hook.prompt, view, true);
-  return { action: "start", prompt, runKey, delivery: { ...base, outcome: "started", runKey, prompt: prompt.slice(0, 300) } };
+  return { action: "start", prompt, runKey, ...(dedupe ? { dedupe } : {}), delivery: { ...base, outcome: "started", runKey, prompt: prompt.slice(0, 300) } };
 }
 
-/** Windows whose time has come: removed from state, each with the prompt for its latest payload. */
-export function closeWindows(hooks: Hook[], state: HookState, now: number): { hook: Hook; prompt: string; runKey: string; count: number }[] {
-  const out: { hook: Hook; prompt: string; runKey: string; count: number }[] = [];
+/**
+ * Windows whose time has come: removed from state, each with the prompt for its latest payload.
+ * `slot` and `held` put the window back when the run could not start (`maxRuns`), so the next tick retries.
+ */
+export function closeWindows(hooks: Hook[], state: HookState, now: number): { hook: Hook; prompt: string; runKey: string; count: number; slot: string; held: HookState["pending"][string] }[] {
+  const out: { hook: Hook; prompt: string; runKey: string; count: number; slot: string; held: HookState["pending"][string] }[] = [];
   for (const [slot, w] of Object.entries(state.pending)) {
     if (w.fireAt > now) continue;
     delete state.pending[slot];
     const hook = hooks.find((h) => h.id === w.hookId);
     if (!hook || !hook.enabled) continue;
     const runKey = `hook:${hook.id}:c${crypto.createHash("sha256").update(`${slot}:${w.firstAt}`).digest("hex").slice(0, 12)}`;
-    out.push({ hook, prompt: render(hook.prompt, viewOf(w.req), true), runKey, count: w.count });
+    out.push({ hook, prompt: render(hook.prompt, viewOf(w.req), true), runKey, count: w.count, slot, held: w });
   }
   return out;
 }

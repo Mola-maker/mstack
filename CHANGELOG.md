@@ -4,6 +4,7 @@
 
 Borrowed from T3 Code (FRAMEWORK §14). Five new builtins, run controls, and the discipline to keep surfaces reachable.
 
+- **`mola serve` when `maxRuns` is full** keeps the work: a due `resumeAt`, a closed webhook window, and a deduped delivery that got 503 all wait for a free slot. Before, the resume time was cleared, the window was logged as started, and the retry was a duplicate, so the run never began.
 - **`mola land` and `mola guard receipt|check`** (`policy-guard`): the command the branch guard has been naming. It was an empty placeholder and not a builtin, so a refused agent was sent to a command that did not exist.
 - **Unattended** (`cmd-auto`): `mola schedule`, `mola hook` (webhooks with signature, filters, dedupe, coalescing, rate limit, untrusted wrapping), `mola watch pr`, `mola serve`, `mola service install|status|uninstall`. Every trigger starts `mola go` with an idempotency key.
 - **`mola go`**: `--key` (same key, same run); checkpoints as hidden git refs after `base` and every stage; `go diff`, `go checkpoints`, `go rewind` (undoable, refused while another run works there); `go say` (queued notes the next stage reads once); `go later --at` (resumed by `mola serve`).
