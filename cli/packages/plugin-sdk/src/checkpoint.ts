@@ -142,7 +142,8 @@ export function restoreCheckpoint(cwd: string, runId: string, name: string): Res
   // files that exist now but not in the target: delete them
   const removed: string[] = [];
   if (nowTree) {
-    const added = git(top, ["diff", "--name-only", "--diff-filter=A", "-z", target.tree, nowTree]);
+    // --no-renames: a rename is a delete plus an add. With rename detection the new path is not "added", so rewind left it behind.
+    const added = git(top, ["diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", target.tree, nowTree]);
     for (const f of added.out.split("\0").filter(Boolean)) {
       try {
         fs.rmSync(path.join(top, f), { force: true });
