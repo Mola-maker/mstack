@@ -20,7 +20,7 @@ Do NOT use it for the `m-goal` closeout (m-goal owns that and writes it inside `
 ### Save
 
 1. **Gather state.** Capture the branch, `git status --short`, and changed files — no code edits here; read only.
-2. **Write `.mstack/handoff.md`** (overwrite; move the prior one to `handoff-archive/`). Lay it out in three layers (template: `references/handoff-template.md`):
+2. **Write `.mstack/handoff.md`** (overwrite; move the prior one to `.mstack/handoff-archive/`). Lay it out in three layers (template: `references/handoff-template.md`):
    - **Task frame** (stable): the goal being worked on, the constraints, and a link to the goal file's `## Closeout` if one exists (the handoff never writes the closeout itself).
    - **Progress** (condensed): decisions made and *why* (alternatives rejected, trade-offs); remaining work in priority order, each step with a provenance mark — `(done)` / `(verified)` / `(assumed)`; notes (gotchas, blockers, things tried that failed).
    - **Recent steps** (verbatim): the last few commands and their key outputs, enough to pick up the thread. Prune this layer on every rewrite — rewriting the handoff *is* the explicit summarize-and-prune step: the task frame stays, the progress layer is re-condensed, old verbatim steps are dropped.
