@@ -14,6 +14,8 @@ import {
   planService,
   portOf,
   readList,
+  readLog,
+  readMap,
   readServiceEnv,
   render,
   Server,
@@ -121,6 +123,52 @@ test("serve tick: a run whose resumeAt passed is resumed once", async () => {
   assert.deepEqual(deps.calls.at(-1)!.args, ["go", "--resume", "go-x"]);
   assert.equal(readProgress(cwd, "go-x")!.resumeAt, undefined);
   assert.equal((await srv.tick()).resumed, 0);
+});
+
+test("serve tick: maxRuns keeps a passed resumeAt and a closed webhook window until a slot is free", async () => {
+  reset();
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "mola-auto-ws-"));
+  writeProgress({
+    schemaVersion: 1, id: "go-x", intent: "x", cwd, status: "stopped", startedAt: "2026-01-01T00:00:00Z", updatedAt: "",
+    stage: "verify", stages: [], workers: [], costUsd: 0, resumeAt: "2026-01-01T02:00:00.000Z",
+  });
+  writeList("hooks.json", [hook({ coalesceKey: "{{body.number}}", coalesceSec: 10, prompt: "CI {{body.status}}" })]);
+  const now = { t: 0 };
+  const deps = fakeDeps(now);
+  const busy = new Server(deps, { maxRuns: 0, cwds: [cwd] });
+  assert.equal(busy.deliver("h-1", "sek", req({ number: 7, status: "failed" })).status, 202);
+  now.t = Date.parse("2026-01-01T02:01:00.000Z");
+  const tick = await busy.tick();
+  assert.equal(tick.resumed, 0);
+  assert.equal(tick.windows, 0);
+  assert.equal(deps.calls.length, 0);
+  assert.equal(readProgress(cwd, "go-x")!.resumeAt, "2026-01-01T02:00:00.000Z");
+  assert.ok(Object.keys(readMap("pending.json")).length > 0);
+  assert.equal(readLog<{ outcome: string }>("deliveries.jsonl").filter((d) => d.outcome === "started").length, 0);
+
+  const freeDeps = fakeDeps(now);
+  const again = await new Server(freeDeps, { cwds: [cwd] }).tick();
+  assert.equal(again.resumed, 1);
+  assert.equal(again.windows, 1);
+  assert.equal(readProgress(cwd, "go-x")!.resumeAt, undefined);
+  assert.deepEqual(Object.keys(readMap("pending.json")), []);
+  assert.ok(freeDeps.calls.some((c) => c.args[0] === "go" && c.args[1] === "--resume" && c.args[2] === "go-x"));
+  assert.ok(freeDeps.calls.some((c) => c.args[0] === "go" && String(c.args[1]).includes("failed")));
+});
+
+test("serve: a deduped webhook that got 503 can be sent again", async () => {
+  reset();
+  writeList("hooks.json", [hook({ dedupeKey: "{{headers.x-github-delivery}}" })]);
+  const now = { t: 1000 };
+  const one = req({ title: "x" }, { "x-github-delivery": "abc" });
+  const busy = new Server(fakeDeps(now), { maxRuns: 0 });
+  assert.equal(busy.deliver("h-1", "sek", one).status, 503);
+  const retry = busy.deliver("h-1", "sek", one);
+  assert.equal(retry.status, 503, JSON.stringify(retry.body));
+  assert.equal(readMap<number>("seen.json")["h-1:abc"], undefined);
+  const free = new Server(fakeDeps(now));
+  assert.equal(free.deliver("h-1", "sek", one).status, 202);
+  assert.equal(free.deliver("h-1", "sek", one).body.outcome, "duplicate");
 });
 
 const hook = (over: Partial<Hook> = {}): Hook => ({

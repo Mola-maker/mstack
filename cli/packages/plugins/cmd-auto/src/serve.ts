@@ -130,9 +130,12 @@ export class Server {
       for (const p of listProgress(cwd)) {
         if (!p.resumeAt || Date.parse(p.resumeAt) > now) continue;
         if (p.status === "running" || p.status === "done") continue;
+        // Clear resumeAt only after the child starts. A full maxRuns slot must leave it for the next tick;
+        // clearing first drops the resume while the log says it will wait.
+        if (!this.launch(["go", "--resume", p.id], cwd, `resume ${p.id}`)) continue;
         delete p.resumeAt;
         writeProgress(p);
-        if (this.launch(["go", "--resume", p.id], cwd, `resume ${p.id}`)) out.resumed++;
+        out.resumed++;
       }
     }
 
@@ -140,7 +143,11 @@ export class Server {
     const hooks = readList<Hook>("hooks.json", env);
     const state = this.hookState();
     for (const w of closeWindows(hooks, state, now)) {
-      this.launch(["go", w.prompt, "--key", w.runKey, "--origin", "trigger", ...(w.hook.auto ? ["--auto"] : [])], w.hook.cwd, `hook ${w.hook.id} (${w.count} coalesced)`);
+      const ok = this.launch(["go", w.prompt, "--key", w.runKey, "--origin", "trigger", ...(w.hook.auto ? ["--auto"] : [])], w.hook.cwd, `hook ${w.hook.id} (${w.count} coalesced)`);
+      if (!ok) {
+        state.pending[w.slot] = w.held;
+        continue;
+      }
       appendLog("deliveries.jsonl", { hookId: w.hook.id, at: new Date(now).toISOString(), outcome: "started", runKey: w.runKey, reason: `window closed, ${w.count} deliveries` } satisfies Delivery, env);
       out.windows++;
     }
@@ -247,13 +254,16 @@ export class Server {
     state.recent = this.recent;
     const d = decide(hook, req, state, this.deps.now());
     this.recent = state.recent;
-    this.saveHookState(state);
     if (d.action === "start") {
       const ok = this.launch(["go", d.prompt, "--key", d.runKey, "--origin", "trigger", ...(hook.auto ? ["--auto"] : [])], hook.cwd, `hook ${hook.id}`);
+      // 503 says "send again later". A dedupe key recorded before the start would make that retry a duplicate and the run would never happen.
+      if (!ok && d.dedupe) delete state.seen[d.dedupe];
+      this.saveHookState(state);
       const delivery = ok ? d.delivery : { ...d.delivery, outcome: "rejected" as const, reason: "too many trigger runs going" };
       appendLog("deliveries.jsonl", delivery, env);
       return ok ? { status: 202, body: { started: true, key: d.runKey } } : { status: 503, body: { error: "busy, send again later" } };
     }
+    this.saveHookState(state);
     appendLog("deliveries.jsonl", d.delivery, env);
     if (d.action === "hold") return { status: 202, body: { coalesced: true } };
     return { status: d.status, body: { outcome: d.delivery.outcome, ...(d.delivery.reason ? { reason: d.delivery.reason } : {}) } };
