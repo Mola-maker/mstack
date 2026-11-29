@@ -61,6 +61,23 @@ test("run start: detached, keyed, no --auto unless the server allows it; flags c
   assert.equal(flag.isError, true);
   const badId = (await handle(call("mstack_run_status", { run: "../../etc" }), op, r))!.result as { isError: boolean };
   assert.equal(badId.isError, true);
+  for (const key of ["--auto", "-auto", "--yes", "--config"]) {
+    const smuggle = runner();
+    const res = (await handle(call("mstack_run_start", { intent: "fix tests", key }), op, smuggle))!.result as { isError: boolean };
+    assert.equal(res.isError, true, key);
+    assert.equal(smuggle.spawned.length, 0, key);
+  }
+  const dot = runner();
+  const dotRes = (await handle(call("mstack_run_status", { run: ".." }), op, dot))!.result as { isError: boolean };
+  assert.equal(dotRes.isError, true);
+  assert.equal(dot.calls.length, 0);
+  const ref = runner();
+  const refRes = (await handle(call("mstack_guard_check", { ref: "--yes" }), read, ref))!.result as { isError: boolean };
+  assert.equal(refRes.isError, true);
+  assert.equal(ref.calls.length, 0);
+  const days = runner();
+  await handle(call("mstack_usage", { days: -5 }), read, days);
+  assert.deepEqual(days.calls[0], ["usage", "--days", "7", "--by", "model"]);
 });
 
 test("read tools map to mola commands", async () => {

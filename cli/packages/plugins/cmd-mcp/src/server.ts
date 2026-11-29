@@ -40,8 +40,12 @@ export interface Grant {
 }
 
 const s = (description: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ type: "string", description, ...extra });
-const RUN = s("go run id (or a unique prefix)", { pattern: "^[\\w.-]{1,80}$" });
-const ID_RE = /^[\w.-]{1,80}$/;
+// A leading "-" is read as a flag (`--key --auto` turns auto on). ".." walks out of .mstack/runs.
+const RUN_PAT = "^(?!.*\\.\\.)[A-Za-z0-9_][\\w.-]{0,79}$";
+const RUN = s("go run id (or a unique prefix)", { pattern: RUN_PAT });
+const ID_RE = new RegExp(RUN_PAT);
+const KEY_RE = /^(?!.*\.\.)[A-Za-z0-9_][\w:.-]{0,119}$/;
+const REF_RE = /^(?!.*\.\.)[A-Za-z0-9_][\w./-]{0,99}$/;
 
 function want(input: Record<string, unknown>, key: string, re = /.+/s): string {
   const v = input[key];
@@ -67,21 +71,30 @@ export const TOOLS: ToolDef[] = [
     access: "read",
     description: "One go run: stages, status, cost, what it waits on. No run: the newest.",
     inputSchema: obj({ run: RUN }),
-    argv: (i) => ["go", "status", ...(opt(i, "run", ID_RE) ? [opt(i, "run", ID_RE)!] : [])],
+    argv: (i) => {
+      const run = opt(i, "run", ID_RE);
+      return ["go", "status", ...(run ? [run] : [])];
+    },
   },
   {
     name: "mstack_run_diff",
     access: "read",
     description: "A run's code changes from its checkpoints: one stage's own diff (checkpoint = stage name), or base → last.",
     inputSchema: obj({ run: RUN, checkpoint: s("stage name, e.g. implement"), stat: { type: "boolean" } }, ["run"]),
-    argv: (i) => ["go", "diff", want(i, "run", ID_RE), ...(opt(i, "checkpoint", ID_RE) ? [opt(i, "checkpoint", ID_RE)!] : []), ...(i.stat === true ? ["--stat"] : [])],
+    argv: (i) => {
+      const cp = opt(i, "checkpoint", ID_RE);
+      return ["go", "diff", want(i, "run", ID_RE), ...(cp ? [cp] : []), ...(i.stat === true ? ["--stat"] : [])];
+    },
   },
   {
     name: "mstack_usage",
     access: "read",
     description: "Tokens and estimated cost from agent transcripts.",
     inputSchema: obj({ days: { type: "integer", minimum: 1, maximum: 365 }, by: { type: "string", enum: ["model", "day", "project", "source"] } }),
-    argv: (i) => ["usage", "--days", String(Number.isInteger(i.days) ? i.days : 7), "--by", typeof i.by === "string" && ["model", "day", "project", "source"].includes(i.by) ? i.by : "model"],
+    argv: (i) => {
+      const days = typeof i.days === "number" && Number.isInteger(i.days) && i.days >= 1 && i.days <= 365 ? i.days : 7;
+      return ["usage", "--days", String(days), "--by", typeof i.by === "string" && ["model", "day", "project", "source"].includes(i.by) ? i.by : "model"];
+    },
   },
   { name: "mstack_schedules", access: "read", description: "Scheduled go prompts and their next run.", inputSchema: obj({}), argv: () => ["schedule", "list"] },
   { name: "mstack_watches", access: "read", description: "PR watches and their state.", inputSchema: obj({}), argv: () => ["watch", "list"] },
@@ -89,8 +102,11 @@ export const TOOLS: ToolDef[] = [
     name: "mstack_guard_check",
     access: "read",
     description: "Whether a commit has an independent review receipt and may land.",
-    inputSchema: obj({ ref: s("git ref, default HEAD", { pattern: "^[\\w./-]{1,100}$" }) }),
-    argv: (i) => ["guard", "check", ...(opt(i, "ref", /^[\w./-]{1,100}$/) ? ["--ref", opt(i, "ref", /^[\w./-]{1,100}$/)!] : [])],
+    inputSchema: obj({ ref: s("git ref, default HEAD", { pattern: "^[A-Za-z0-9_][\\w./-]{0,99}$" }) }),
+    argv: (i) => {
+      const ref = opt(i, "ref", REF_RE);
+      return ["guard", "check", ...(ref ? ["--ref", ref] : [])];
+    },
   },
   {
     name: "mstack_run_start",
@@ -102,7 +118,7 @@ export const TOOLS: ToolDef[] = [
         intent: s("one sentence: what to get done", { maxLength: 4000 }),
         until: { type: "string", enum: ["think", "plan", "implement", "verify", "review", "ship"] },
         auto: { type: "boolean", description: "skip the plan approval (only when the server allows it)" },
-        key: s("idempotency key", { pattern: "^[\\w:.-]{1,120}$" }),
+        key: s("idempotency key", { pattern: "^[A-Za-z0-9_][\\w:.-]{0,119}$" }),
       },
       ["intent"],
     ),
@@ -110,8 +126,8 @@ export const TOOLS: ToolDef[] = [
     argv: (i, g) => {
       if (i.auto === true && !g.allowAuto) throw new Error("this server does not allow auto runs: the run would skip the human's plan approval (start mola mcp with --allow-auto)");
       const until = opt(i, "until", /^(think|plan|implement|verify|review|ship)$/);
-      const key = opt(i, "key", /^[\w:.-]{1,120}$/) ?? `mcp:${crypto.randomBytes(6).toString("hex")}`;
-      return ["go", noDash(want(i, "intent")), "--key", key, "--origin", "mcp", ...(until ? ["--until", until] : []), ...(i.auto === true ? ["--auto"] : [])];
+      const key = opt(i, "key", KEY_RE) ?? `mcp:${crypto.randomBytes(6).toString("hex")}`;
+      return ["go", noDash(want(i, "intent")), "--key", noDash(key), "--origin", "mcp", ...(until ? ["--until", until] : []), ...(i.auto === true ? ["--auto"] : [])];
     },
   },
   {
@@ -141,10 +157,10 @@ export const TOOLS: ToolDef[] = [
     name: "mstack_watch_pr",
     access: "operate",
     description: "Watch a PR: wake (notify, and hand to a run) on failed or passed checks, conflicts, others' comments, merge or close. Needs mola serve.",
-    inputSchema: obj({ pr: { type: "integer", minimum: 1 }, repo: s("owner/name", { pattern: "^[\\w.-]+/[\\w.-]+$" }), run: RUN }, ["pr"]),
+    inputSchema: obj({ pr: { type: "integer", minimum: 1 }, repo: s("owner/name", { pattern: "^[A-Za-z0-9_][\\w.-]*/[A-Za-z0-9_][\\w.-]*$" }), run: RUN }, ["pr"]),
     argv: (i) => {
       if (!Number.isInteger(i.pr) || (i.pr as number) < 1) throw new Error('"pr" must be a PR number');
-      const repo = opt(i, "repo", /^[\w.-]+\/[\w.-]+$/);
+      const repo = opt(i, "repo", /^[A-Za-z0-9_][\w.-]*\/[A-Za-z0-9_][\w.-]*$/);
       const run = opt(i, "run", ID_RE);
       return ["watch", "pr", String(i.pr), ...(repo ? ["--repo", repo] : []), ...(run ? ["--run", run] : [])];
     },
