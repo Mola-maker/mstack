@@ -49,6 +49,7 @@
     "@mola/plugin-cmd-auto": "workspace:*",
     "@mola/plugin-cmd-usage": "workspace:*",
     "@mola/plugin-cmd-mcp": "workspace:*",
-    "@mola/plugin-cmd-worktree": "workspace:*"
+    "@mola/plugin-cmd-worktree": "workspace:*",
+    "@mola/plugin-cmd-unkernel": "workspace:*"
   }
 }

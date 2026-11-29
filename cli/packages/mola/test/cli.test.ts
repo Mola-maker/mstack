@@ -47,7 +47,7 @@ test("plugin list --json: envelope with the builtin plugins, exit 0", () => {
   assert.equal(env.command, "plugin list");
   assert.ok(typeof env.traceId === "string" && env.traceId.length > 0);
   const ids = env.data.map((p: any) => p.id).sort();
-  assert.deepEqual([...ids].sort(), ["mola-agent-dsh", "mola-cmd-config", "mola-cmd-dispatch", "mola-cmd-doctor", "mola-cmd-model", "mola-cmd-plugin", "mola-cmd-rtk", "mola-policy-approval", "mola-tool-git", "mola-tool-magpie", "mola-tool-rtk", "mola-agent-claude", "mola-agent-codex", "mola-rec-runs", "mola-cmd-run", "mola-tool-superagent", "mola-cmd-dash", "mola-cmd-ultramode", "mola-cmd-go", "mola-cmd-web", "mola-cmd-tui", "mola-cmd-scout", "mola-policy-guard", "mola-cmd-auto", "mola-cmd-usage", "mola-cmd-mcp", "mola-cmd-worktree"].sort());
+  assert.deepEqual([...ids].sort(), ["mola-agent-dsh", "mola-cmd-config", "mola-cmd-dispatch", "mola-cmd-doctor", "mola-cmd-model", "mola-cmd-plugin", "mola-cmd-rtk", "mola-policy-approval", "mola-tool-git", "mola-tool-magpie", "mola-tool-rtk", "mola-agent-claude", "mola-agent-codex", "mola-rec-runs", "mola-cmd-run", "mola-tool-superagent", "mola-cmd-dash", "mola-cmd-ultramode", "mola-cmd-go", "mola-cmd-web", "mola-cmd-tui", "mola-cmd-scout", "mola-policy-guard", "mola-cmd-auto", "mola-cmd-usage", "mola-cmd-mcp", "mola-cmd-worktree", "mola-cmd-unkernel"].sort());
   for (const p of env.data) {
     assert.equal(p.tier, "builtin");
     assert.equal(p.state, "active");
@@ -63,6 +63,8 @@ test("doctor --json: node>=22 and plugins.plan-ok pass (overall exit depends on 
   const checks = Object.fromEntries(env.data.checks.map((c: any) => [c.id, c]));
   assert.equal(checks["node>=22"].ok, true);
   assert.equal(checks["plugins.plan-ok"].ok, true);
+  assert.equal(checks.unkernel.ok, true);
+  assert.match(checks.unkernel.message, /unkernel/);
 });
 
 test("config set/get roundtrip against the fixture HOME", () => {
