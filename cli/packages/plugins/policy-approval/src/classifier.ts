@@ -34,6 +34,9 @@ interface Rule {
 const RULES: Rule[] = [
   { rule: "git.push", re: /\bgit\s+(?:(?:-\w+\s+\S+|-\S+|--\S+)\s+)*push\b/, what: "git push (outward)" },
   { rule: "git.merge", re: /\bgit\s+(?:(?:-\w+\s+\S+|-\S+|--\S+)\s+)*merge\b/, what: "git merge (outward)" },
+  // `mola land --local` fast-forwards with update-ref when HEAD is not the target branch.
+  // merge is already held; update-ref must be too, or that path skips --yes.
+  { rule: "git.update-ref", re: /\bgit\s+(?:(?:-\w+\s+\S+|-\S+|--\S+)\s+)*update-ref\b/, what: "git update-ref (moves a ref)" },
   { rule: "git.remote-mutation", re: /\bgit\s+(?:(?:-\w+\s+\S+|-\S+|--\S+)\s+)*(?:remote\s+(?:add|remove|set-url)|push\s+--(?:delete|force))\b/, what: "git remote mutation" },
   { rule: "gh.pr-mutation", re: /\bgh\s+pr\s+(?:merge|create|edit|comment|close)\b/, what: "gh pr mutation (outward)" },
   { rule: "gh.release-mutation", re: /\bgh\s+release\s+(?:create|delete|edit|upload)\b/, what: "gh release mutation (outward)" },

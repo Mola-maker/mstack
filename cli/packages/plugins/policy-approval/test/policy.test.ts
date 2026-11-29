@@ -55,6 +55,8 @@ test("classifier: outward and destructive commands are held", () => {
     ["git", "push", "origin", "main"],
     ["git", "-C", "/repo", "push", "--force"],
     ["git", "merge", "agent/task-1"],
+    ["git", "update-ref", "refs/heads/main", "abc", "def"],
+    ["git", "-C", "/repo", "update-ref", "refs/heads/master", "abc", "def"],
     ["gh", "pr", "create", "--fill"],
     ["gh", "pr", "merge", "12", "--squash"],
     ["gh", "release", "create", "v1"],
