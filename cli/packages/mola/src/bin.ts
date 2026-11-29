@@ -19,9 +19,6 @@ process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
   return (emitWarning as (...a: unknown[]) => void)(warning, ...rest);
 }) as typeof process.emitWarning;
 
-// this package's own version: the npm package stages it with the release version, a checkout says 0.1.0
-const VERSION: string = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
-
 /** Bundled first-party plugins (tier: builtin), resolved through this package's deps. */
 const BUILTIN_PLUGIN_PACKAGES = [
   "@mola/plugin-cmd-doctor",
@@ -93,12 +90,9 @@ async function main(): Promise<void> {
   const { flags, rest } = parseGlobalFlags(process.argv.slice(2));
   const traceId = randomUUID();
 
-  if (rest[0] === "--version" || rest[0] === "version") {
-    // full `mola version` (core + sidecar + skills versions) lands in B2
-    process.stdout.write(`mola ${VERSION}\n`);
-    process.exitCode = ExitCode.Ok;
-    return;
-  }
+  // `--version` is the same command as `mola version`. The handler prints core, skills and plugins.
+  // An early return here used to skip that handler, and also skipped `--help` and `--json`.
+  if (rest[0] === "--version") rest[0] = "version";
 
   try {
     process.exitCode = await boot({ argv: rest, flags, traceId, builtinPluginDirs: builtinPluginDirs() });

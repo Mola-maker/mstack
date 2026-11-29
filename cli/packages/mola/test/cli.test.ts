@@ -203,6 +203,31 @@ test("skills install refuses a stray word or an unknown flag (exit 64) and insta
   assert.equal(fs.existsSync(path.join(home, ".codex")), false);
 });
 
+test("version reaches the registered command, including --json and --help", () => {
+  const home = tmpHome();
+  const env = { USERPROFILE: home, HOME: home, MOLA_MSTACK_DIR: undefined };
+  const human = run(["version"], home, undefined, env);
+  assert.equal(human.status, 0, human.stderr);
+  assert.match(human.stdout, /^mola 0\.1\.0\n/);
+  assert.match(human.stdout, /^core /m);
+  assert.match(human.stdout, /^skills /m);
+  assert.match(human.stdout, /^plugins /m);
+  const dashed = run(["--version"], home, undefined, env);
+  assert.equal(dashed.status, 0, dashed.stderr);
+  assert.match(dashed.stdout, /^core /m);
+  const json = run(["--json", "version"], home, undefined, env);
+  assert.equal(json.status, 0, json.stderr);
+  const body = envelope(json);
+  assert.equal(body.command, "version");
+  assert.equal(body.data.mola, "0.1.0");
+  assert.equal(body.data.core, "0.1.0");
+  assert.ok(Array.isArray(body.data.plugins) && body.data.plugins.length > 0);
+  const help = run(["version", "--help"], home, undefined, env);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^mola version — /);
+  assert.equal(help.stdout.includes("core "), false);
+});
+
 test("--help after a command never runs it, even with words after it", () => {
   const home = tmpHome();
   const r = run(["go", "--help", "fix", "the", "bug"], home, undefined, { USERPROFILE: home, HOME: home });
