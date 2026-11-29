@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`mola unkernel exec`** (`cmd-unkernel`, optional): run one command in an unkernel guest with the git worktree you are already in mounted at `/work`. Read-only unless `--write`. Network off unless `--net` (host sockets via `directBackend`). Not a security sandbox, and this slice does not listen. `unkernel` is an optional peer (`0.2.0-261128-df6d726`); the GPL-2.0 kernel wasm is not vendored or packed into `@molamaker/mstack`. A missing package exits 69 with an install hint. `mola doctor` adds an `unkernel` check (Node >= 24, JSPI / `WebAssembly.Suspending`, package installed) that warns instead of failing.
+
 Borrowed from T3 Code (FRAMEWORK §14). Five new builtins, run controls, and the discipline to keep surfaces reachable.
 
 - **`mola serve` when `maxRuns` is full** keeps the work: a due `resumeAt`, a closed webhook window, and a deduped delivery that got 503 all wait for a free slot. Before, the resume time was cleared, the window was logged as started, and the retry was a duplicate, so the run never began.

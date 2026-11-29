@@ -50,6 +50,8 @@ const BUILTIN_PLUGIN_PACKAGES = [
   "@mola/plugin-cmd-usage",
   "@mola/plugin-cmd-mcp",
   "@mola/plugin-cmd-worktree",
+  // optional guest: unkernel is a peer of this plugin, not a bundled wasm
+  "@mola/plugin-cmd-unkernel",
 ];
 
 function parseGlobalFlags(argv: string[]): { flags: GlobalFlags; rest: string[] } {

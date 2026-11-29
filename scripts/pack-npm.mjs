@@ -47,6 +47,42 @@ export function copyRuntime(repo, stage) {
   }
 }
 
+/**
+ * The unkernel kernel is GPL-2.0 and its wasm is not approved for this
+ * tarball. Drop the optional peer (and any direct dependency) so
+ * `npm i -g @molamaker/mstack` does not fetch it. The command resolves the
+ * package at runtime and tells the user how to install it.
+ */
+export function withoutBundledKernel(pkg) {
+  const out = { ...pkg }
+  for (const key of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    if (!out[key] || !Object.prototype.hasOwnProperty.call(out[key], 'unkernel')) continue
+    const { unkernel: _drop, ...rest } = out[key]
+    if (Object.keys(rest).length) out[key] = rest
+    else delete out[key]
+  }
+  if (out.peerDependenciesMeta?.unkernel) {
+    const { unkernel: _drop, ...meta } = out.peerDependenciesMeta
+    if (Object.keys(meta).length) out.peerDependenciesMeta = meta
+    else delete out.peerDependenciesMeta
+  }
+  return out
+}
+
+/** Paths under dir that would ship the kernel or a distro image. */
+export function findKernelPayload(dir) {
+  const hits = []
+  const walk = (d) => {
+    for (const ent of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, ent.name)
+      if (ent.isDirectory()) walk(p)
+      else if (ent.name === 'unkernel.wasm' || ent.name.endsWith('.erofs')) hits.push(p)
+    }
+  }
+  if (existsSync(dir)) walk(dir)
+  return hits
+}
+
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const cli = join(repo, 'cli')
 const stage = join(cli, '.npm-pack')
@@ -83,7 +119,11 @@ function main() {
     const { devDependencies: _d, scripts: _s, ...rest } = pkg
     // the CLI reports its own package.json version: give the staged `mola` the release version
     const own = pkg.name === 'mola' ? { version } : {}
-    writeFileSync(join(out, 'package.json'), JSON.stringify({ ...rest, ...own, dependencies: deps }, null, 2) + '\n')
+    const stagedPkg = withoutBundledKernel({ ...rest, ...own, dependencies: deps })
+    if (stagedPkg.dependencies?.unkernel || stagedPkg.optionalDependencies?.unkernel || stagedPkg.peerDependencies?.unkernel) {
+      throw new Error(`${pkg.name}: staged package.json still depends on unkernel`)
+    }
+    writeFileSync(join(out, 'package.json'), JSON.stringify(stagedPkg, null, 2) + '\n')
     bundled.push(pkg.name)
   }
 
@@ -93,7 +133,7 @@ function main() {
   writeFileSync(join(stage, 'bin', 'mola.js'), '#!/usr/bin/env node\n// the mola CLI bundled in this package; it finds the skills shipped beside it by walking up from its own files\nawait import("../node_modules/mola/dist/bin.js");\n')
 
   const dependencies = Object.fromEntries(bundled.map((n) => [n, versions.get(n)]))
-  writeFileSync(join(stage, 'package.json'), JSON.stringify({
+  const rootPkg = withoutBundledKernel({
     name: NAME,
     version,
     description: 'mstack: workflow skills for coding agents (think, plan, dispatch, verify, review, ship) and the mola CLI that runs them: unattended runs, a web console, a terminal console, model routing.',
@@ -108,9 +148,12 @@ function main() {
     dependencies,
     bundleDependencies: bundled,
     publishConfig: { access: 'public' },
-  }, null, 2) + '\n')
+  })
+  writeFileSync(join(stage, 'package.json'), JSON.stringify(rootPkg, null, 2) + '\n')
 
   console.log(`staged ${NAME}@${version}: ${bundled.length} bundled packages, in ${stage}`)
+  const payload = findKernelPayload(stage)
+  if (payload.length) throw new Error(`refusing to pack unkernel kernel or distro images:\n${payload.join('\n')}`)
   if (!process.argv.includes('--stage')) {
     const out = execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', '--json'], { cwd: stage, encoding: 'utf8', shell: process.platform === 'win32' })
     // npm 10 prints an array, npm 11 an object keyed by package name

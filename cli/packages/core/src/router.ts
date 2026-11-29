@@ -44,6 +44,7 @@ const HELP_GROUP_OF: Record<string, (typeof HELP_GROUP_ORDER)[number]> = {
   model: "Models",
   superagent: "Superagent",
   rtk: "Tools",
+  unkernel: "Tools",
   plugin: "Setup",
   config: "Setup",
   completions: "Setup",
