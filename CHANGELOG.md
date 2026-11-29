@@ -15,6 +15,7 @@ Borrowed from T3 Code (FRAMEWORK §14). Five new builtins, run controls, and the
 - **Hooks**: PreCompact writes `.mstack/handoff-excerpt.md` (first request verbatim, newest turns and command outcomes, 16 KB); the post-compact reminder points at it.
 - **Skills**: m-verify `scripts/prove.mjs` (red on base, green now); m-review optional axes (review guide, test signal); m-ship hands CI waiting to `mola watch pr`; m-dispatch uses `mola worktree new`; m-handoff reads the excerpt.
 - **check.mjs / CI**: every plugin is a builtin and a dependency of the bin, no empty placeholders, a refusal's command exists; CI fails on a quarantined builtin and smoke-starts `mola mcp`. AGENTS.md: "hit every surface" and "reverse states".
+- **npm pack**: `scripts/pack-npm.mjs` now ships `config/model-routing.json`, the four `config/dsh-roles` overlays, and `scripts/go-progress.mjs`. A global install was a checkout (it has `.claude-plugin/plugin.json`) that did not contain the routing file `mola run` walks up to, or the script `/go` calls. `config/agent-instructions.md` stays out.
 
 ## 0.11.0
 
