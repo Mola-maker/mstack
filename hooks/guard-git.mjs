@@ -337,6 +337,38 @@ function parseOpts(rest, valueOpts = []) {
 const pfx = (name, full, min) => name.length >= min && full.startsWith(name);
 const hasLong = (long, full, min) => long.some((n) => pfx(n, full, min));
 
+/**
+ * A value glued to its option, the way git accepts it: `-Bmaster`, `--force-create=master`.
+ * `-B=name` is a branch literally named `=name` (git does not treat `=` as a separator on short options).
+ * Returns `{ flag, value }` or null. `shorts` are letters (`"B"`), `longs` are full names (`"--orphan"`).
+ */
+function optionValue(token, shorts, longs) {
+  if (typeof token !== "string" || !token.startsWith("-")) return null;
+  if (token.startsWith("--")) {
+    const eq = token.indexOf("=");
+    if (eq < 0) return null;
+    const name = token.slice(0, eq);
+    if (!longs.includes(name)) return null;
+    return { flag: name, value: token.slice(eq + 1) };
+  }
+  const letters = [...shorts].sort((a, b) => b.length - a.length);
+  for (const s of letters) {
+    const flag = `-${s}`;
+    if (token.startsWith(flag) && token.length > flag.length) return { flag, value: token.slice(flag.length) };
+  }
+  return null;
+}
+
+/** True when `rev` names a commit in this repo. A path that is not a commit is false. Never a shell. */
+function resolvesToCommit(dir, rev, lookup) {
+  if (!rev || rev.startsWith("-")) return false;
+  const base = [];
+  if (lookup.gitDir) base.push("--git-dir", lookup.gitDir);
+  if (lookup.workTree) base.push("--work-tree", lookup.workTree);
+  const r = runGit([...base, "rev-parse", "--verify", "-q", `${rev}^{commit}`], { cwd: dir, env: lookup.env });
+  return r.code === 0 && r.stdout.trim().length > 0;
+}
+
 const MUTATE_CURRENT = new Set(["commit", "merge", "rebase", "cherry-pick", "am", "revert", "pull"]);
 const ALWAYS_ALLOWED_WORDS = new Set(["--abort", "--quit"]);
 
@@ -406,7 +438,9 @@ export function evaluateGit(inv, state, env = process.env, depth = 0) {
       const o = parseOpts(rest, sub === "commit"
         ? ["-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--cleanup"]
         : ["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
-      if (o.shorts.includes("n")) return withDir(deny("always", `refused: git ${sub} -n skips the guard hooks (--no-verify).`));
+      // `git commit -n` is --no-verify. `git push -n` is --dry-run (`git push -h`); --no-verify there is long-only
+      // and already refused above. Treating push -n as --no-verify blocked a dry run of an agent branch.
+      if (sub === "commit" && o.shorts.includes("n")) return withDir(deny("always", "refused: git commit -n skips the guard hooks (--no-verify)."));
       if (sub === "commit") {
         if (protectedNow && !rest.some((a) => ALWAYS_ALLOWED_WORDS.has(a))) return withDir(deny("protected", onProtectedMsg("git commit", branch)));
         return null;
@@ -433,13 +467,27 @@ export function evaluateGit(inv, state, env = process.env, depth = 0) {
     case "reset": {
       const modes = ["--hard", "--soft", "--mixed", "--keep", "--merge"];
       if (protectedNow && rest.some((a) => modes.includes(a))) return withDir(deny("protected", onProtectedMsg("git reset", branch)));
+      // `git reset <commit>` is --mixed and moves the branch. The explicit flag was refused; the default was not.
+      // `git reset` (unstage everything) and `git reset -- <path>` do not move HEAD.
+      if (protectedNow && !rest.includes("--")) {
+        const pos = rest.filter((a) => !a.startsWith("-"));
+        if (pos.length === 1 && resolvesToCommit(dir, pos[0], lookup)) return withDir(deny("protected", onProtectedMsg("git reset", branch)));
+      }
       return null;
     }
     case "checkout":
     case "switch": {
       const o = parseOpts(rest, ["-b", "-B", "-c", "-C", "--orphan", "--conflict", "-t", "--track"]);
       const force = [];
+      // git accepts the value glued on (`checkout -Bmaster`, `switch -Cmaster`) and after `=` on a long option
+      // (`switch --force-create=master`). The spaced form was refused; these were not, and they reset the branch.
+      const gluedShorts = sub === "switch" ? ["C", "c"] : ["B", "b"];
       for (let i = 0; i < rest.length; i += 1) {
+        const glued = optionValue(rest[i], gluedShorts, ["--force-create", "--orphan"]);
+        if (glued) {
+          force.push([glued.flag, glued.value]);
+          continue;
+        }
         if (["-B", "--force-create"].includes(rest[i]) || (sub === "switch" && rest[i] === "-C") || rest[i] === "-b" || rest[i] === "-c" || rest[i] === "--orphan") force.push([rest[i], rest[i + 1]]);
       }
       for (const [flag, name] of force) {

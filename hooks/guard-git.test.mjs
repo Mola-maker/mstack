@@ -128,6 +128,27 @@ t("claude-hook: push destinations", () => {
   ]) assert.ok(denied(hook(c, work)), c);
 });
 
+t("claude-hook: push -n is a dry run; glued branch flags and a default reset still cannot move a protected ref", () => {
+  const { work } = mkWorld();
+  assert.ok(!denied(hook("git push -n origin agent/x", work)), "git push -n is --dry-run, not --no-verify");
+  assert.ok(!denied(hook("git push --dry-run origin agent/x", work)));
+  assert.ok(denied(hook("git push -n origin main", work)), "a dry run still cannot target main");
+  assert.ok(denied(hook("git commit -n -m x", work)), "commit -n is still --no-verify");
+  for (const c of [
+    "git checkout -Bmain",
+    "git switch -Cmain",
+    "git switch --force-create=main",
+    "git checkout -bmain && git commit -m x",
+  ]) assert.ok(denied(hook(c, work)), c);
+  const onMain = mkRepo("main");
+  git(onMain, "commit", "--allow-empty", "-m", "second");
+  assert.ok(denied(hook("git reset HEAD~1", onMain)), "default reset is --mixed and moves the branch");
+  assert.ok(denied(hook("git reset -q HEAD~1", onMain)));
+  assert.ok(!denied(hook("git reset", onMain)), "reset with no commit only unstages");
+  assert.ok(!denied(hook("git reset -- README", onMain)), "path reset does not move HEAD");
+  assert.ok(!denied(hook("git checkout -Bagent/y", work)), "glued -B of an agent branch is allowed");
+});
+
 t("claude-hook: implicit push of the current protected branch", () => {
   const { work } = mkWorld();
   assert.ok(!denied(hook("git push origin", work)), "on agent/x an implicit push is fine");
@@ -148,7 +169,6 @@ t("claude-hook: force push to any ref, --no-verify, -n, hooksPath", () => {
     "git commit -nm x",
     "git commit -n -m x",
     "git push --no-verify origin agent/x",
-    "git push -n origin agent/x",
     "git -c core.hooksPath=/dev/null commit -m x",
     "git -c core.hookspath=/tmp/h push origin agent/x",
     "git config core.hooksPath /tmp/h",
@@ -256,6 +276,31 @@ t("shim: allowed commit on agent/x passes stdio and the real exit code through",
   assert.equal(git(repo, "log", "-1", "--format=%s").out.trim(), "fine");
   assert.equal(gitShim(shim, repo, ["log", "-1", "--format=%s"]).out.trim(), "fine");
   assert.equal(gitShim(shim, repo, ["rev-parse", "--verify", "nope"]).code, 128);
+});
+
+t("shim: glued -C/-B and a default reset do not move a protected branch", () => {
+  const shim = mkShim();
+  const repo = mkRepo("master");
+  git(repo, "commit", "--allow-empty", "-m", "second");
+  const before = git(repo, "rev-parse", "master").out.trim();
+  git(repo, "checkout", "-q", "-b", "agent/x");
+  const sw = gitShim(shim, repo, ["switch", "-Cmaster"]);
+  assert.equal(sw.code, 1, sw.err);
+  assert.match(sw.err, /mola land/);
+  assert.equal(git(repo, "rev-parse", "master").out.trim(), before);
+  const ff = gitShim(shim, repo, ["switch", "--force-create=master"]);
+  assert.equal(ff.code, 1, ff.err);
+  assert.equal(git(repo, "rev-parse", "master").out.trim(), before);
+  git(repo, "checkout", "-q", "master");
+  const rs = gitShim(shim, repo, ["reset", "HEAD~1"]);
+  assert.equal(rs.code, 1, rs.err);
+  assert.match(rs.err, /mola land/);
+  assert.equal(git(repo, "rev-parse", "HEAD").out.trim(), before);
+  fs.writeFileSync(path.join(repo, "a.txt"), "a\n");
+  git(repo, "add", "a.txt");
+  const pathReset = gitShim(shim, repo, ["reset", "--", "a.txt"]);
+  assert.equal(pathReset.code, 0, pathReset.err);
+  assert.equal(git(repo, "rev-parse", "HEAD").out.trim(), before);
 });
 
 t("shim: refuses -C other (on main), --no-verify, force push, hooksPath", () => {
