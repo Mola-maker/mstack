@@ -83,6 +83,17 @@ test("checkpoints: per-stage diff, rewind restores files, rewind is undoable, br
   assert.equal(fs.readFileSync(path.join(dir, "new.txt"), "utf8"), "fresh\n");
 });
 
+test("rewind removes a renamed path, not only a plain add", () => {
+  const dir = repo();
+  assert.ok(saveCheckpoint(dir, "go-1", "base"));
+  fs.renameSync(path.join(dir, "a.txt"), path.join(dir, "b.txt"));
+  assert.ok(saveCheckpoint(dir, "go-1", "implement"));
+  const r = restoreCheckpoint(dir, "go-1", "base");
+  assert.deepEqual(r.removed, ["b.txt"]);
+  assert.equal(fs.existsSync(path.join(dir, "b.txt")), false);
+  assert.equal(fs.readFileSync(path.join(dir, "a.txt"), "utf8"), "one\n");
+});
+
 test("checkpoints are a no-op outside git", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mola-nogit-"));
   assert.equal(saveCheckpoint(dir, "go-1", "base"), undefined);
